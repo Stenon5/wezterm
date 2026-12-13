@@ -275,18 +275,20 @@ impl crate::TermWindow {
                 item_type: UIItemType::BelowScrollThumb,
             });
 
-            self.filled_rectangle(
-                layers,
-                2,
-                euclid::rect(
-                    thumb_x as f32,
-                    abs_thumb_top as f32,
-                    padding,
-                    thumb_size as f32,
-                ),
-                color,
-            )
-            .context("filled_rectangle")?;
+            let thumb = euclid::rect(
+                thumb_x as f32,
+                abs_thumb_top as f32,
+                padding,
+                thumb_size as f32,
+            );
+            let radius = self.scroll_bar_thumb_radius(thumb);
+            if radius > 0. {
+                self.filled_rounded_rectangle(layers, 2, thumb, radius, color)
+                    .context("filled_rounded_rectangle")?;
+            } else {
+                self.filled_rectangle(layers, 2, thumb, color)
+                    .context("filled_rectangle")?;
+            }
         }
 
         let (selrange, rectangular) = {

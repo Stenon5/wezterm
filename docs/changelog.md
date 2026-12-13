@@ -172,6 +172,8 @@ As features stabilize some brief notes about them will accumulate here.
   search matching. Thanks to @mrdziuban! #7385
 * The line editor used by prompt overlays and the debug overlay now supports
   `CTRL-u` to kill back to the start of the line. Thanks to @bew! #8013
+* [scroll_bar_thumb_radius](config/lua/config/scroll_bar_thumb_radius.md)
+  option to round the corners of the scroll bar thumb. Thanks to @Stenon5!
 
 #### Fixed
 * Multiplexer: the mouse wheel was not mapped to cursor up/down keys in the
