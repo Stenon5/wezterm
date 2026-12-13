@@ -6,6 +6,10 @@ use crate::quad::{
     TripleLayerQuadAllocatorTrait,
 };
 use crate::shapecache::*;
+use crate::termwindow::render::corners::{
+    BOTTOM_LEFT_ROUNDED_CORNER, BOTTOM_RIGHT_ROUNDED_CORNER, TOP_LEFT_ROUNDED_CORNER,
+    TOP_RIGHT_ROUNDED_CORNER,
+};
 use crate::termwindow::render::paint::AllowImage;
 use crate::termwindow::{BorrowedShapeCacheKey, RenderState, ShapedInfo, TermWindowNotif};
 use crate::utilsprites::RenderMetrics;
@@ -336,6 +340,87 @@ impl crate::TermWindow {
                 pixel_max: self.terminal_size.pixel_height as f32,
                 pixel_cell: self.render_metrics.cell_size.height as f32,
             })
+    }
+
+    /// Returns the radius in pixels for the corners of the scroll bar
+    /// thumb, limited so that opposite corners never overlap.
+    pub fn scroll_bar_thumb_radius(&self, thumb: RectF) -> f32 {
+        let radius = self
+            .config
+            .scroll_bar_thumb_radius
+            .evaluate_as_pixels(DimensionContext {
+                dpi: self.dimensions.dpi as f32,
+                pixel_max: thumb.width(),
+                pixel_cell: self.render_metrics.cell_size.width as f32,
+            });
+        clamp_corner_radius(radius, thumb.width(), thumb.height())
+    }
+
+    /// Like `filled_rectangle`, but with all four corners rounded.
+    /// The shape is assembled from corner glyphs and rectangles that
+    /// don't overlap, so that translucent colors are rendered evenly:
+    ///
+    ///   TL T TR
+    ///   C  C  C
+    ///   BL B BR
+    ///
+    /// `radius` must already be clamped with `clamp_corner_radius`.
+    pub fn filled_rounded_rectangle(
+        &self,
+        layers: &mut TripleLayerQuadAllocator,
+        layer_num: usize,
+        rect: RectF,
+        radius: f32,
+        color: LinearRgba,
+    ) -> anyhow::Result<()> {
+        let left = rect.min_x();
+        let top = rect.min_y();
+        let right = rect.max_x() - radius;
+        let bottom = rect.max_y() - radius;
+
+        for (point, poly) in [
+            (euclid::point2(left, top), TOP_LEFT_ROUNDED_CORNER),
+            (euclid::point2(right, top), TOP_RIGHT_ROUNDED_CORNER),
+            (euclid::point2(left, bottom), BOTTOM_LEFT_ROUNDED_CORNER),
+            (euclid::point2(right, bottom), BOTTOM_RIGHT_ROUNDED_CORNER),
+        ] {
+            self.poly_quad(
+                layers,
+                layer_num,
+                point,
+                poly,
+                1,
+                euclid::size2(radius, radius),
+                color,
+            )?
+            .set_grayscale();
+        }
+
+        let middle_width = rect.width() - 2. * radius;
+        if middle_width > 0. {
+            // The `T` and `B` pieces
+            for y in [top, bottom] {
+                self.filled_rectangle(
+                    layers,
+                    layer_num,
+                    euclid::rect(left + radius, y, middle_width, radius),
+                    color,
+                )?;
+            }
+        }
+
+        let middle_height = rect.height() - 2. * radius;
+        if middle_height > 0. {
+            // The `C` piece
+            self.filled_rectangle(
+                layers,
+                layer_num,
+                euclid::rect(left, top + radius, rect.width(), middle_height),
+                color,
+            )?;
+        }
+
+        Ok(())
     }
 
     pub fn padding_left_top(&self) -> (f32, f32) {
@@ -978,5 +1063,27 @@ fn same_hyperlink(a: Option<&Arc<Hyperlink>>, b: Option<&Arc<Hyperlink>>) -> boo
     match (a, b) {
         (Some(a), Some(b)) => Arc::ptr_eq(a, b),
         _ => false,
+    }
+}
+
+/// Limits a corner radius to half of the shortest side of a rectangle,
+/// and rounds it down to whole pixels so that the pieces line up.
+fn clamp_corner_radius(radius: f32, width: f32, height: f32) -> f32 {
+    radius.min(width / 2.).min(height / 2.).max(0.).floor()
+}
+
+#[cfg(test)]
+mod test {
+    use super::clamp_corner_radius;
+
+    #[test]
+    fn corner_radius() {
+        assert_eq!(clamp_corner_radius(0., 8., 100.), 0.);
+        assert_eq!(clamp_corner_radius(3.7, 8., 100.), 3.);
+        // A large radius gives fully rounded ends: half of the width
+        assert_eq!(clamp_corner_radius(50., 8., 100.), 4.);
+        // A short thumb is limited by its height instead
+        assert_eq!(clamp_corner_radius(50., 8., 6.), 3.);
+        assert_eq!(clamp_corner_radius(-2., 8., 100.), 0.);
     }
 }
